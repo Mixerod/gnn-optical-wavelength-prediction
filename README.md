@@ -1,5 +1,7 @@
 # Hybrid Graph Neural Networks for Absorption & Emission Wavelength Prediction
 
+![Overview](assets/overview.png)
+
 Predicting the maximum absorption (λ<sub>abs</sub>) and emission (λ<sub>ems</sub>) wavelengths of organic
 fluorescent compounds directly from molecular structure, as a fast alternative to TD-DFT calculations.
 
@@ -24,27 +26,32 @@ co-authored by Le Minh Quyet and Tran Thi Phuong Hoa under the supervision of Dr
 | Maximum emission wavelength | up to **0.83** |
 | Solvent-specific subsets (e.g. methanol) | ≈ **0.99** |
 
-- Dataset: about **6,400** unique chromophores with experimental absorption data and about 6,400 with emission data,
+- Dataset: **6,428** unique chromophores with experimental absorption data and **6,407** with emission data,
   curated from **20,236** raw literature entries.
 - Combining a molecular graph with a molecular fingerprint consistently beat either representation alone.
-- For absorption, the **MGCF graph featurizer + Avalon fingerprint** pair performed best; for emission,
-  **DMPNN graph features** combined with fingerprints gave the strongest models.
+- For absorption, the **MolGraphConv featurizer + Avalon fingerprint** pair performed best, and adding an
+  **RDKit solvent fingerprint** raised test R² to 0.96; for emission, **DMPNN featurizer + Avalon fingerprint**
+  gave the strongest model (test R² 0.83).
 
 See the paper for full tables, error metrics and figures.
 
 ## Approach
 
 ```
-SMILES ──► cleaning & standardization (RDKit)
-        ├─► graph featurizer (MGCF / DMPNNF / PMGF) ──► GATv2 graph encoder ──┐
-        └─► molecular fingerprint (Morgan, Avalon, MACCS, RDKit FP, …) ──► MLP ─┴─► prediction head ──► λabs / λems
+Chromophore SMILES ─┬─► molecular graph (MGCF / DMPNNF / PMGF) ──► graph conv blocks ──► embedding ─┐
+                    └─► chromophore fingerprint (Avalon, Morgan, …) ──► MLP blocks ──► embedding ─┼─► concatenate ──► predictor block ──► λabs,max or λems,max
+Solvent SMILES ────────► solvent fingerprint (RDKit FP) ──► MLP blocks ──► embedding ────────────┘
+                                                                     (solvent branch: absorption model)
 ```
 
 1. **Data curation**: collect experimental absorption/emission maxima, standardize SMILES, remove invalid,
    duplicated and inconsistent records.
 2. **Featurization**: graph featurizers (MolGraphConv, DMPNN, PAGTN) and a range of fingerprints and descriptors.
-3. **Model**: hybrid architecture with a GATv2 (attention-based) graph encoder and a fingerprint encoder,
-   fused before a regression head.
+3. **Model**: hybrid architecture. The molecular graph goes through graph convolution blocks (GATConv, GATv2Conv,
+   TransformerConv and GeneralConv were compared; the final absorption model uses TransformerConv), the
+   fingerprint goes through MLP blocks, and a separate MLP encodes the solvent fingerprint. The embeddings are
+   concatenated and passed to a predictor block of 0–3 linear layers. Targets are scaled to 0–1; models are
+   trained with Adam on a 60/20/20 split grouped by chromophore, and absorption and emission are tuned separately.
 4. **Evaluation**: MAE, RMSE and R², compared across featurizer pairs and model architectures with statistical
    testing (normality tests, ANOVA, paired t-tests), plus per-family evaluation on BODIPY, coumarin and cyanine dyes.
 
@@ -55,7 +62,7 @@ As co-author of the thesis and second author of the paper, I worked on:
 - **Data**: collecting, cleaning and standardizing the absorption and emission dataset.
 - **Featurizer screening**: training and comparing models across graph featurizer × fingerprint combinations
   for both absorption and emission.
-- **Model optimization**: testing alternative GATv2 / hybrid architectures and selecting the best configuration.
+- **Model optimization**: comparing graph-layer types and hybrid architectures and selecting the best configuration.
 - **Statistical analysis**: normality tests, ANOVA and paired t-tests to decide which differences were significant.
 - **Chemical-family analysis**: evaluating 19 model configurations on individual fluorophore families.
 - **Writing**: the thesis report.
